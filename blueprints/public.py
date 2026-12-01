@@ -1,9 +1,11 @@
 """Pages anyone can see (no login needed): homepage, countries, guides."""
+import re
+
 from flask import Blueprint, abort, g, jsonify, redirect, render_template, request, url_for
 
 from extensions import db
 from models import Flight, GuideProfile, Review, Stay
-from services import basket, search
+from services import basket, search, suggestions
 from services.pricing import dollars_to_cents, estimate_trip_cost, format_money
 
 public_bp = Blueprint("public", __name__)
@@ -16,9 +18,28 @@ POSTER_ICONS = {"turkey": "🕌", "armenia": "⛪", "egypt": "🐪", "jordan": "
 @public_bp.app_context_processor
 def inject_globals():
     """Variables available in EVERY template."""
-    is_traveler = g.get("user") is not None and g.user.role == "traveler"
+    from blueprints.messages import unread_count   # imported here to avoid a circular import
+    user = g.get("user")
+    is_traveler = user is not None and user.role == "traveler"
     return {"poster_icons": POSTER_ICONS, "month_names": search.MONTH_NAMES,
-            "basket_count": basket.count() if is_traveler else 0}
+            "basket_count": basket.count() if is_traveler else 0,
+            "unread_messages": unread_count(user)}
+
+
+DAY_NAMES = {"Mo": "Mon", "Tu": "Tue", "We": "Wed", "Th": "Thu", "Fr": "Fri", "Sa": "Sat", "Su": "Sun"}
+
+
+@public_bp.app_template_filter("opening_hours")
+def opening_hours_text(hours):
+    """OpenStreetMap hours -> easy English: "Mo-Su 11:00-22:00" -> "Every day 11:00-22:00"."""
+    if not hours:
+        return ""
+    if hours.strip() == "24/7":
+        return "Open 24 hours"
+    text = hours.replace("Mo-Su", "Every day")
+    for short, name in DAY_NAMES.items():
+        text = re.sub(rf"\b{short}\b", name, text)
+    return text.replace("; ", " · ")
 
 
 def int_arg(name, low, high, default=None):
@@ -36,7 +57,7 @@ def home():
     # "Rated by real travelers": only guides that already have reviews
     top_guides = [row for row in search.guides_with_ratings(limit=8) if row[1] is not None][:4]
     return render_template("public/home.html", countries=countries, top_guides=top_guides,
-                           interests=search.all_interests())
+                           interests=search.all_interests(), ideas=suggestions.ideas_for(g.user))
 
 
 @public_bp.route("/countries")
@@ -75,15 +96,46 @@ def country(slug):
     country = search.get_country(slug)
     if country is None:
         abort(404)
+    stays = search.search_stays(country)
+    monuments = sorted(country.monuments, key=lambda m: m.entry_cost_cents)
+    restaurants = sorted(country.restaurants, key=lambda r: r.avg_meal_cost_cents)
     return render_template(
         "public/country.html",
         country=country,
         flights=search.upcoming_flights(country),
-        stays=search.search_stays(country),
+        stays=stays,
         guides=search.guides_with_ratings(country),
-        monuments=sorted(country.monuments, key=lambda m: m.entry_cost_cents),
-        restaurants=sorted(country.restaurants, key=lambda r: r.avg_meal_cost_cents),
+        monuments=monuments,
+        restaurants=restaurants,
+        map_places=map_places(monuments, restaurants, stays),
     )
+
+
+def map_places(monuments, restaurants, stays):
+    """Everything with a position, as simple dicts for the map (static/js/map.js).
+
+    The page puts this list in a <script type="application/json"> tag; Jinja's
+    tojson filter escapes it, so a name can never break the page.
+    """
+    places = []
+    for m in monuments:
+        if m.latitude is not None:
+            places.append({"kind": "monument", "id": m.id, "name": m.name, "city": m.city,
+                           "lat": m.latitude, "lng": m.longitude,
+                           "detail": "Free entry" if m.entry_cost_cents == 0
+                           else f"Entry {format_money(m.entry_cost_cents)}"})
+    for r in restaurants:
+        if r.latitude is not None:
+            places.append({"kind": "restaurant", "id": r.id, "name": r.name, "city": r.city,
+                           "lat": r.latitude, "lng": r.longitude, "approx": r.location_is_approximate,
+                           "detail": f"Must try: {r.must_try_dish} · ≈ {format_money(r.avg_meal_cost_cents)}",
+                           "address": r.address, "hours": opening_hours_text(r.opening_hours), "website": r.website})
+    for s in stays:
+        if s.latitude is not None:
+            places.append({"kind": "stay", "id": s.id, "name": s.name, "city": s.city,
+                           "lat": s.latitude, "lng": s.longitude, "approx": s.location_is_approximate,
+                           "detail": f"{format_money(s.price_per_night_cents)} / night · {s.rating}★"})
+    return places
 
 
 @public_bp.route("/credits")

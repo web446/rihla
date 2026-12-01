@@ -4,17 +4,18 @@ Every route has @role_required("traveler"), and every booking is looked up
 together with g.user.id, so a traveler can only ever see or change their
 OWN bookings.
 """
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, url_for
 
 from extensions import db
 from models import Booking, BookingItem
 from security import is_safe_next_url, role_required
-from services import basket, search
-from services.booking import BookingError, cancel_booking, create_booking
+import places
+from services import basket, search, suggestions
+from services.booking import BookingError, cancel_booking, create_booking, passport_deadline
 from services.reviews import ReviewError, can_review, create_review, review_problem
-from validators import validate_review
+from validators import validate_review, validate_travelers
 
 traveler_bp = Blueprint("traveler", __name__, url_prefix="/me")
 
@@ -72,7 +73,9 @@ def basket_add():
 @traveler_bp.route("/basket")
 @role_required("traveler")
 def basket_view():
-    return render_template("traveler/basket.html", trip=basket.details(), today=date.today())
+    trip = basket.details()
+    return render_template("traveler/basket.html", trip=trip, today=date.today(),
+                           tips=suggestions.tips_for_trip(trip))
 
 
 @traveler_bp.route("/basket/update", methods=["POST"])
@@ -147,10 +150,17 @@ def plan(slug, step):
         if request.form.get("action") == "skip":
             return redirect(following)
         quantity = request.form.get("quantity")
-        if step != "flight":                      # nights / days follow the trip dates
+        if step != "flight":
             nights = _trip_nights(basket.details()) if basket.get_raw()["country_id"] == country.id else None
             nights = 3 if nights is None else nights
-            quantity = str(max(nights, 1) if step == "stay" else min(nights + 1, 14))
+            if step == "stay":                    # one night per night of the trip
+                quantity = str(max(nights, 1))
+            else:                                 # the traveler picks the guide days (at most the trip's days)
+                try:
+                    wanted = int(request.form.get("quantity", 2))
+                except ValueError:
+                    wanted = 2
+                quantity = str(max(1, min(wanted, nights + 1, 14)))
         obj, quantity, error = _validated_item(step, request.form.get("item_id"), quantity)
         if error or obj.country_id != country.id:
             flash(error or "That item is not in this country.", "danger")
@@ -164,8 +174,13 @@ def plan(slug, step):
     trip = basket.details()
     if trip and trip["country"].id != country.id:
         trip = None                                # a basket from another country is not shown here
+    # How many guide days the traveler can choose: 1 .. the trip's days (max 14)
+    max_guide_days = min((_trip_nights(trip) or 2) + 1, 14)
     context = {"country": country, "step": step, "steps": PLAN_STEPS, "position": position,
-               "trip": trip, "nights": _trip_nights(trip), "following": following}
+               "max_guide_days": max_guide_days,
+               "trip": trip, "nights": _trip_nights(trip), "following": following,
+               # Smart tips (services/suggestions.py). With nothing chosen yet: tips for the country.
+               "tips": suggestions.tips_for_trip(trip or {"country": country, "items": {}, "start": None})}
     if step == "flight":
         context["flights"] = search.upcoming_flights(country)
     elif step == "stay":
@@ -178,6 +193,13 @@ def plan(slug, step):
 # ---------------------------------------------------------------------------
 # Simulated checkout
 # ---------------------------------------------------------------------------
+def _traveler_count(trip):
+    """One traveler form per flight seat; a trip without a flight has 1 traveler."""
+    if "flight" in trip["items"]:
+        return trip["items"]["flight"][1]
+    return 1
+
+
 @traveler_bp.route("/checkout", methods=["GET", "POST"])
 @role_required("traveler")
 def checkout():
@@ -189,24 +211,33 @@ def checkout():
         flash("Please choose your trip dates first.", "warning")
         return redirect(url_for("traveler.basket_view"))
 
-    if request.method == "GET":
-        return render_template("traveler/checkout.html", trip=trip)
+    count = _traveler_count(trip)
+    deadline = passport_deadline(trip["end"])
+    page = {"trip": trip, "count": count, "deadline": deadline, "tips": suggestions.tips_for_trip(trip)}
 
-    # The "payment": no card, no real money. The traveler just confirms.
+    if request.method == "GET":
+        # The first traveler is usually the person booking: fill in their name.
+        return render_template("traveler/checkout.html", errors={},
+                               values={"traveler-0-full_name": g.user.full_name}, **page)
+
+    # 1. Travelers' details and entry conditions (checked on the SERVER, see validators.py)
+    errors, cleaned = validate_travelers(request.form, count, trip["start"], deadline, trip["country"])
+    # 2. The "payment": no card, no real money. The traveler just confirms.
     if request.form.get("confirm_simulated") != "yes":
-        flash("Please tick the box to confirm this simulated payment.", "warning")
-        return render_template("traveler/checkout.html", trip=trip), 400
+        errors["confirm_simulated"] = "Please tick the box to confirm this simulated payment."
+    if errors:
+        return render_template("traveler/checkout.html", errors=errors, values=request.form, **page), 400
 
     try:
         # THE shared booking function: commission, seats and rules are all in services/booking.py.
-        booking = create_booking(g.user, trip["booking_items"], trip["start"], trip["end"])
+        booking = create_booking(g.user, trip["booking_items"], trip["start"], trip["end"],
+                                 travelers=cleaned["travelers"])
     except BookingError as error:
         flash(str(error), "danger")
         return redirect(url_for("traveler.basket_view"))
 
-    basket.clear()
-    flash(f"Booked! Your trip to {trip['country'].name} is confirmed. Bon voyage!", "success")
-    return redirect(url_for("traveler.trips", new=booking.id))
+    basket.clear()      # (the confirmation page itself says "Booking confirmed", no flash needed)
+    return redirect(url_for("traveler.trip_detail", booking_id=booking.id, new=1))
 
 
 # ---------------------------------------------------------------------------
@@ -228,6 +259,58 @@ def trips():
     return render_template("traveler/trips.html", groups=groups, today=today,
                            new_id=request.args.get("new", type=int),
                            can_review=lambda item: can_review(item, g.user))
+
+
+def _own_booking(booking_id):
+    """The booking, ONLY if it belongs to the logged-in traveler (else 404)."""
+    booking = db.session.get(Booking, booking_id)
+    if booking is None or booking.traveler_id != g.user.id:
+        abort(404)       # same answer for "doesn't exist" and "not yours"
+    return booking
+
+
+def _weather_place(booking):
+    """(city, latitude, longitude) for the weather: where the flight lands, else the main city."""
+    flight_line = booking.item("flight")
+    if flight_line and flight_line.flight.to_city in places.CITY_COORDS:
+        city = flight_line.flight.to_city
+        return (city, *places.CITY_COORDS[city])
+    country = booking.country
+    return (country.main_city, country.latitude, country.longitude)
+
+
+@traveler_bp.route("/trips/<int:booking_id>")
+@role_required("traveler")
+def trip_detail(booking_id):
+    """The booking confirmation: reference, itinerary, travelers, checklist, weather."""
+    booking = _own_booking(booking_id)
+    city, lat, lng = _weather_place(booking)
+    return render_template("traveler/trip.html", b=booking, today=date.today(), just_booked=request.args.get("new"),
+                           weather={"city": city, "lat": lat, "lng": lng},
+                           deadline=passport_deadline(booking.end_date))
+
+
+@traveler_bp.route("/trips/<int:booking_id>/calendar.ics")
+@role_required("traveler")
+def trip_calendar(booking_id):
+    """The trip as a calendar file (.ics): opens in Google Calendar, Outlook or the phone's calendar."""
+    booking = _own_booking(booking_id)
+    country = booking.country.name if booking.country else "Trip"
+    details = "\\n".join(f"{item.title} ({item.quantity} {item.unit})" for item in booking.items)
+    lines = [
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Rihla//Trips//EN",
+        "BEGIN:VEVENT",
+        f"UID:{booking.reference}@rihla",
+        f"DTSTAMP:{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}",
+        f"DTSTART;VALUE=DATE:{booking.start_date.strftime('%Y%m%d')}",
+        # In the calendar format the end date of an all-day event is the day AFTER the last day
+        f"DTEND;VALUE=DATE:{(booking.end_date + timedelta(days=1)).strftime('%Y%m%d')}",
+        f"SUMMARY:Rihla trip to {country} ({booking.reference})",
+        f"DESCRIPTION:{details}",
+        "END:VEVENT", "END:VCALENDAR",
+    ]
+    return Response("\r\n".join(lines) + "\r\n", mimetype="text/calendar",
+                    headers={"Content-Disposition": f"attachment; filename=rihla-{booking.reference}.ics"})
 
 
 @traveler_bp.route("/trips/review/<int:item_id>", methods=["GET", "POST"])
@@ -260,7 +343,7 @@ def review(item_id):
 def cancel(booking_id):
     try:
         booking = cancel_booking(db.session.get(Booking, booking_id), g.user)
-        flash(f"Trip #{booking.id} was cancelled. Any flight seats were released.", "info")
+        flash(f"Trip {booking.reference} was cancelled. Any flight seats were released.", "info")
     except BookingError as error:
         flash(str(error), "danger")
     return redirect(url_for("traveler.trips"))

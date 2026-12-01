@@ -1,0 +1,151 @@
+{% extends "layout.html" %}
+{% block title %}Trip {{ b.reference }}{% endblock %}
+
+{# The booking confirmation / itinerary of ONE trip (blueprints/traveler.py -> trip_detail).
+   It prints nicely: the browser's "Save as PDF" turns it into a PDF ticket. #}
+{% set flight = b.item("flight") %}
+{% set stay = b.item("stay") %}
+{% set guide = b.item("guide") %}
+{% set days_left = (b.start_date - today).days %}
+
+{% block content %}
+<section class="container section trip-page">
+  {% if just_booked %}
+    <div class="confirm-banner" role="status">✅ <strong>Booking confirmed.</strong> This page is your confirmation:
+      print it, save it as a PDF or add the trip to your calendar.</div>
+  {% endif %}
+
+  {# ---------- Header: reference, status, buttons ---------- #}
+  <div class="trip-head">
+    <div>
+      <p class="poster-kicker mb-1">Booking confirmation</p>
+      <h1 class="section-title mb-1">Trip to {{ b.country.name if b.country else '…' }}</h1>
+      <p class="mb-0 text-muted">📅 {{ b.start_date.strftime('%a %d %b %Y') }} → {{ b.end_date.strftime('%a %d %b %Y') }}
+        · {{ b.nights }} nights</p>
+    </div>
+    <div class="trip-ref">
+      <span class="small">Booking reference</span>
+      <strong>{{ b.reference }}</strong>
+      {% if b.status == 'cancelled' %}<span class="badge-cool">Cancelled</span>
+      {% elif days_left > 0 %}<span class="trip-count">Leaves in {{ days_left }} day{{ 's' if days_left != 1 }}</span>
+      {% elif b.end_date >= today %}<span class="trip-count">Happening now · enjoy!</span>
+      {% else %}<span class="trip-count">Finished</span>{% endif %}
+    </div>
+  </div>
+
+  <div class="trip-actions no-print">
+    <button type="button" class="btn btn-red" id="print-trip">🖨️ Print / save as PDF</button>
+    <a class="btn btn-outline-ink" href="{{ url_for('traveler.trip_calendar', booking_id=b.id) }}">📅 Add to calendar</a>
+    {% if guide %}
+      <a class="btn btn-outline-ink" href="{{ url_for('messages.with_guide', guide_id=guide.guide_id) }}">💬 Message {{ guide.guide.user.full_name.split()[0] }}</a>
+    {% endif %}
+    <a class="btn btn-link" href="{{ url_for('traveler.trips') }}">← My Trips</a>
+  </div>
+
+  <div class="row g-4 mt-1">
+    <div class="col-lg-7">
+      {# ---------- Itinerary, day by day ---------- #}
+      <div class="info-card">
+        <h2 class="h4">Itinerary</h2>
+        <ol class="timeline">
+          <li>
+            <span class="tl-date">{{ b.start_date.strftime('%a %d %b') }}</span>
+            {% if flight %}
+              <p>✈️ <strong>Fly Beirut → {{ flight.flight.to_city }}</strong> · {{ flight.flight.airline }} {{ flight.flight.flight_number }}
+                ({{ flight.flight.stops }}) · {{ flight.quantity }} seat(s)</p>
+            {% endif %}
+            {% if stay %}<p>🛏️ Check in at <strong>{{ stay.stay.name }}</strong>, {{ stay.stay.city }}</p>{% endif %}
+          </li>
+          {% if guide %}
+            <li>
+              <span class="tl-date">During the trip</span>
+              <p>🧭 <strong>{{ guide.quantity }} day(s) with {{ guide.guide.user.full_name }}</strong>
+                ({{ guide.guide.language_list()|join(', ') }}). Agree the days and the meeting point by message.</p>
+            </li>
+          {% endif %}
+          <li>
+            <span class="tl-date">{{ b.end_date.strftime('%a %d %b') }}</span>
+            {% if stay %}<p>🛏️ Check out of {{ stay.stay.name }}</p>{% endif %}
+            {% if flight %}<p>✈️ <strong>Fly back {{ flight.flight.to_city }} → Beirut</strong></p>{% endif %}
+            {% if not stay and not flight %}<p>🏁 End of the trip</p>{% endif %}
+          </li>
+        </ol>
+      </div>
+
+      {# ---------- Travelers ---------- #}
+      <div class="info-card mt-3">
+        <h2 class="h4">Travelers</h2>
+        {% if b.travelers %}
+          <ul class="traveler-list">
+            {% for t in b.travelers %}
+              <li>
+                <strong>{{ t.full_name }}</strong>
+                <span class="small text-muted">born {{ t.birth_date.strftime('%d %b %Y') }} · passport {{ t.masked_passport }},
+                  valid until {{ t.passport_expiry.strftime('%d %b %Y') }}</span>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="text-muted mb-0">No traveler details for this trip (it was booked before this step existed).</p>
+        {% endif %}
+      </div>
+
+      {# ---------- Payment ---------- #}
+      <div class="info-card mt-3">
+        <h2 class="h4">Payment</h2>
+        <ul class="receipt-lines">
+          {% for item in b.items %}
+            <li><span><strong>{{ item.title }}</strong><br><small>{{ item.quantity }} {{ item.unit }} × {{ item.unit_price_cents|money }}</small></span>
+              <span>{{ item.line_total_cents|money }}</span></li>
+          {% endfor %}
+        </ul>
+        <div class="receipt-total"><span>Total paid</span><strong>{{ b.total_cents|money }}</strong></div>
+        <p class="small text-muted mb-0 mt-2">Simulated payment on {{ b.created_at.strftime('%d %b %Y') }}: no money was charged.</p>
+      </div>
+    </div>
+
+    <div class="col-lg-5">
+      {# ---------- Before you go ---------- #}
+      {% if b.country %}
+        <div class="info-card">
+          <h2 class="h4">Before you go</h2>
+          <ul class="checklist">
+            <li>🛂 <strong>{{ b.country.entry_label }}</strong> for a Lebanese passport · {{ b.country.max_stay }}</li>
+            <li>📘 Passports valid until at least <strong>{{ deadline.strftime('%d %b %Y') }}</strong></li>
+            {% if b.country.requires_insurance %}<li>🩺 Travel health insurance is required</li>{% endif %}
+            {% if b.country.entry_notes %}<li class="small">{{ b.country.entry_notes }}</li>{% endif %}
+            <li>💱 Money: {{ b.country.currency }}</li>
+          </ul>
+          <p class="small text-muted mb-0">Rules change: confirm with official sources before you fly.</p>
+        </div>
+        {% if b.country.currency_code %}
+          <div class="live-card mt-3" data-money data-code="{{ b.country.currency_code }}">
+            <div class="live-head"><span class="live-dot" aria-hidden="true"></span>
+              <span class="live-title">Live exchange rate</span></div>
+            <div class="live-body" aria-live="polite"><p class="small text-muted mb-0">Loading…</p></div>
+            <p class="live-source"></p>
+          </div>
+        {% endif %}
+      {% endif %}
+
+      {# ---------- Weather for the trip dates (static/js/live.js) ---------- #}
+      {% if weather.lat %}
+        <div class="live-card mt-3" data-weather data-lat="{{ weather.lat }}" data-lng="{{ weather.lng }}"
+             data-city="{{ weather.city }}" data-start="{{ b.start_date.isoformat() }}" data-end="{{ b.end_date.isoformat() }}">
+          <div class="live-head"><span class="live-dot" aria-hidden="true"></span>
+            <span class="live-title">Weather · {{ weather.city }}</span></div>
+          <div class="live-body" aria-live="polite"><p class="small text-muted mb-0">Loading…</p></div>
+          <p class="live-source"><a href="https://open-meteo.com" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ asset('js/live.js') }}"></script>
+<script>
+  document.getElementById("print-trip").addEventListener("click", function () { window.print(); });
+</script>
+{% endblock %}

@@ -67,6 +67,37 @@
   </div>
 </section>
 
+{# ---------------- Smart suggestions (services/suggestions.py -> ideas_for) ---------------- #}
+{% if ideas %}
+<section class="container section pb-0">
+  <p class="poster-kicker">Smart suggestions</p>
+  <h2 class="section-title">{% if g.user and g.user.role == 'traveler' %}Ideas for you, {{ g.user.full_name.split()[0] }}{% else %}Good ideas for the next months{% endif %}</h2>
+  <p class="text-muted">Chosen from real flights in the next 4 months: warm weather, the cheapest seats and no visa to arrange.</p>
+  <div class="row g-3">
+    {% for idea in ideas %}
+      {% set c = idea.country %}
+      <div class="col-md-4">
+        <article class="idea-card h-100">
+          <div class="idea-head poster poster-{{ c.slug }}"
+               {% if c.hero_image %}style="background-image: linear-gradient(180deg, rgba(0,0,0,.05), rgba(0,0,0,.65)), url('{{ c.hero_image }}')"{% endif %}>
+            <span class="idea-rank">#{{ loop.index }}</span>
+            <h3 class="idea-name">{{ poster_icons.get(c.slug, '✈️') }} {{ c.name }}</h3>
+          </div>
+          <div class="idea-body">
+            <ul class="idea-reasons">
+              {% for reason in idea.reasons %}<li>{{ reason }}</li>{% endfor %}
+            </ul>
+            <p class="mb-3"><span class="small text-muted">{{ idea.days }} days from</span>
+              <strong class="price">{{ idea.estimate_cents|money }}</strong> <span class="small text-muted">/ person</span></p>
+            <a class="btn btn-sm btn-red" href="{{ url_for('public.country', slug=c.slug) }}">Discover {{ c.name }} →</a>
+          </div>
+        </article>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 {# ---------------- Destinations ---------------- #}
 <section class="container section">
   <div class="d-flex justify-content-between align-items-end mb-4 flex-wrap gap-2">

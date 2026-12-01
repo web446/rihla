@@ -21,13 +21,13 @@
   <div class="rihla-table table-responsive">
     <table class="table">
       <thead>
-        <tr><th>#</th><th>Traveler</th><th>Destination</th><th>Dates</th><th>Items</th>
+        <tr><th>Reference</th><th>Traveler</th><th>Destination</th><th>Dates</th><th>Items</th>
             <th class="text-end">Total</th><th class="text-end">Rate</th><th class="text-end">Commission</th><th class="text-end">To providers</th><th>Status</th></tr>
       </thead>
       <tbody>
         {% for b in rows %}
           <tr class="{{ 'text-muted' if b.status == 'cancelled' }}">
-            <td>{{ b.id }}</td>
+            <td class="ref-code">{{ b.reference }}</td>
             <td>{{ b.traveler.full_name }}<div class="small text-muted">{{ b.traveler.email }}</div></td>
             <td>{{ b.country.name if b.country }}</td>
             <td class="text-nowrap">{{ b.start_date.strftime('%d %b %Y') }}<div class="small text-muted">{{ b.nights }} nights</div></td>

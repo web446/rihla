@@ -47,8 +47,10 @@
           {% if g.user and g.user.role == 'traveler' %}
             {{ nav_link('traveler.trips', 'My Trips') }}
             {% call nav_link('traveler.basket_view', 'Trip basket') %}{% if basket_count %} <span class="basket-badge">{{ basket_count }}</span>{% endif %}{% endcall %}
+            {% call nav_link('messages.inbox', 'Messages', 'messages.') %}{% if unread_messages %} <span class="basket-badge" aria-label="{{ unread_messages }} unread">{{ unread_messages }}</span>{% endif %}{% endcall %}
           {% elif g.user and g.user.role == 'guide' %}
             {{ nav_link('guide.dashboard', 'Guide dashboard', 'guide.') }}
+            {% call nav_link('messages.inbox', 'Messages', 'messages.') %}{% if unread_messages %} <span class="basket-badge" aria-label="{{ unread_messages }} unread">{{ unread_messages }}</span>{% endif %}{% endcall %}
           {% elif g.user and g.user.role == 'admin' %}
             {{ nav_link('admin.dashboard', 'Admin', 'admin.') }}
           {% endif %}
@@ -118,7 +120,7 @@
       </div>
       <div class="footer-bottom">
         <span>GIN446 Web final project · Flights, stays and payments are simulated.</span>
-        <span>Photos: real photographs by Wikimedia Commons contributors · <a href="{{ url_for('public.credits') }}">Photo credits</a></span>
+        <span>Photos: real photographs by Wikimedia Commons contributors · <a href="{{ url_for('public.credits') }}">Photo &amp; data credits</a></span>
       </div>
     </div>
   </footer>

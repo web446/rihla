@@ -14,6 +14,11 @@
         <div class="mb-3">{{ stars(average, count) }}</div>
         <div class="mb-3">{% for lang in guide.language_list() %}<span class="chip">{{ lang }}</span>{% endfor %}</div>
         <p class="mb-0"><strong class="price fs-3">{{ guide.price_per_day_cents|money }}</strong> <span class="text-muted">/ day</span></p>
+        {% if g.user and g.user.role == 'traveler' %}
+          <a class="btn btn-red w-100 mt-3" href="{{ url_for('messages.with_guide', guide_id=guide.id) }}">💬 Message {{ guide.user.full_name.split()[0] }}</a>
+        {% elif not g.user %}
+          <a class="btn btn-outline-ink w-100 mt-3" href="{{ url_for('auth.login', next=url_for('messages.with_guide', guide_id=guide.id)) }}">Log in to message {{ guide.user.full_name.split()[0] }}</a>
+        {% endif %}
         <span class="approved-stamp">Approved</span>
       </aside>
     </div>

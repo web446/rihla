@@ -11,7 +11,8 @@
     <div class="tt-body">
       <div class="d-flex justify-content-between flex-wrap gap-2 mb-2">
         <div>
-          <span class="small text-muted">Trip #{{ b.id }}</span>
+          <span class="small text-muted">Booking <strong class="ref-code">{{ b.reference }}</strong>
+            {% if b.travelers %} · {{ b.travelers|length }} traveler(s){% endif %}</span>
           <div class="fw-semibold">📅 {{ b.start_date.strftime('%d %b %Y') }} → {{ b.end_date.strftime('%d %b %Y') }}
             <span class="text-muted small">({{ b.nights }} nights)</span></div>
         </div>
@@ -35,10 +36,11 @@
       </ul>
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
         <strong class="price">{{ b.total_cents|money }}</strong>
+        <a class="btn btn-sm btn-outline-ink" href="{{ url_for('traveler.trip_detail', booking_id=b.id) }}">View booking &amp; itinerary</a>
         {% if kind == 'upcoming' %}
           {# confirm() asks "are you sure?" in the browser before the form is sent #}
           <form method="post" action="{{ url_for('traveler.cancel', booking_id=b.id) }}"
-                onsubmit="return confirm('Cancel trip #{{ b.id }}? Flight seats will be released.');">
+                onsubmit="return confirm('Cancel trip {{ b.reference }}? Flight seats will be released.');">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button class="btn btn-sm btn-outline-danger" type="submit">Cancel trip</button>
           </form>

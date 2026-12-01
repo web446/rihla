@@ -1,0 +1,45 @@
+{% extends "layout.html" %}
+{% block title %}Messages{% endblock %}
+
+{% block content %}
+<section class="container section">
+  <p class="poster-kicker">{{ 'Your guides' if g.user.role == 'traveler' else 'Your travelers' }}</p>
+  <h1 class="section-title">Messages</h1>
+
+  {% if conversations %}
+    <ul class="inbox">
+      {% for c in conversations %}
+        {% set other = c.other_person(g.user) %}
+        {% set unread = c.unread_for(g.user) %}
+        <li>
+          <a class="inbox-row {{ 'is-unread' if unread }}" href="{{ url_for('messages.conversation', conversation_id=c.id) }}">
+            <span class="avatar" aria-hidden="true">{{ other.full_name.split()|map('first')|join('')|upper }}</span>
+            <span class="inbox-main">
+              <span class="inbox-name">{{ other.full_name }}
+                {% if g.user.role == 'traveler' %}<span class="small text-muted">· guide in {{ c.guide.country.name }}</span>{% endif %}
+              </span>
+              {% if c.last_message %}
+                <span class="inbox-preview">{{ 'You: ' if c.last_message.sender_id == g.user.id }}{{ c.last_message.body|truncate(90) }}</span>
+              {% endif %}
+            </span>
+            <span class="inbox-side">
+              {% if c.last_message %}<span class="small text-muted">{{ c.last_message.created_at.strftime('%d %b') }}</span>{% endif %}
+              {% if unread %}<span class="basket-badge" aria-label="{{ unread }} unread">{{ unread }}</span>{% endif %}
+            </span>
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <div class="empty-state">
+      <p class="fs-1 mb-2" aria-hidden="true">💬</p>
+      {% if g.user.role == 'traveler' %}
+        <p>No messages yet. Open a guide's profile and press <strong>Message</strong> to ask about dates, the plan or the meeting point.</p>
+        <a class="btn btn-red" href="{{ url_for('public.countries') }}">Find a guide</a>
+      {% else %}
+        <p>When a traveler writes to you, the conversation appears here.</p>
+      {% endif %}
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

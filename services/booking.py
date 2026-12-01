@@ -4,10 +4,11 @@ the checkout page and the seed data.
 That way the commission, the seat counting and the safety checks are written
 exactly once.
 """
+import calendar
 from datetime import date
 
 from extensions import db
-from models import Booking, BookingItem, Flight, GuideProfile, Stay
+from models import Booking, BookingItem, BookingTraveler, Flight, GuideProfile, Stay
 from services.pricing import get_commission_rate, split_commission
 
 
@@ -16,6 +17,38 @@ class BookingError(Exception):
 
     The message is safe to show to the user.
     """
+
+
+# Most countries (and airlines) want a passport that is still valid 6 months
+# after you come back. We apply the same simple rule to every trip.
+PASSPORT_MONTHS = 6
+
+
+def passport_deadline(end_date):
+    """The last day a passport may expire: 6 months after the return date.
+
+    Adding months by hand: 31 Aug + 6 months must give 28/29 Feb, not an error.
+    """
+    month = end_date.month - 1 + PASSPORT_MONTHS
+    year, month = end_date.year + month // 12, month % 12 + 1
+    day = min(end_date.day, calendar.monthrange(year, month)[1])
+    return date(year, month, day)
+
+
+def _check_travelers(travelers, loaded, end_date):
+    """One traveler per flight seat, and every passport valid long enough."""
+    flight_line = next((line for line in loaded if line[0] == "flight"), None)
+    expected = flight_line[2] if flight_line else 1
+    if len(travelers) != expected:
+        raise BookingError(f"Please give the details of {expected} traveler(s).")
+    deadline = passport_deadline(end_date)
+    numbers = [t["passport_number"] for t in travelers]
+    if len(numbers) != len(set(numbers)):
+        raise BookingError("Two travelers can't have the same passport number.")
+    for t in travelers:
+        if t["passport_expiry"] < deadline:
+            raise BookingError(f"{t['full_name']}'s passport must be valid until at least "
+                               f"{deadline.strftime('%d %b %Y')}.")
 
 
 def _load_item(item_type, item_id):
@@ -104,7 +137,7 @@ def _load_and_check(items, start_date, end_date, allow_past=False):
     return loaded
 
 
-def create_booking(traveler, items, start_date, end_date, allow_past=False):
+def create_booking(traveler, items, start_date, end_date, allow_past=False, travelers=None):
     """Create one confirmed booking (a trip) and return it.
 
     traveler   : the logged-in User (always taken from the session, never from a form)
@@ -113,6 +146,9 @@ def create_booking(traveler, items, start_date, end_date, allow_past=False):
                   {"type": "stay",   "id": 7, "quantity": 5},   # 5 nights
                   {"type": "guide",  "id": 2, "quantity": 2}]   # 2 days
     allow_past : only the seed data uses True, to create trips that already happened
+    travelers  : (optional) the people travelling, one dict per flight seat:
+                 {"full_name", "birth_date", "passport_number", "passport_expiry"}
+                 The checkout always sends them; old seed trips have none.
 
     Either everything is saved, or nothing is (on any error we roll back).
     """
@@ -132,6 +168,8 @@ def create_booking(traveler, items, start_date, end_date, allow_past=False):
     try:
         # 1. Load everything and check the rules BEFORE changing anything.
         loaded = _load_and_check(items, start_date, end_date, allow_past)
+        if travelers is not None:
+            _check_travelers(travelers, loaded, end_date)
 
         # 2. Save: reserve seats, price every line, add up the totals.
         db.session.add(booking)  # part of the current transaction until commit()
@@ -157,6 +195,9 @@ def create_booking(traveler, items, start_date, end_date, allow_past=False):
             booking.total_cents += line_total
             booking.commission_cents += commission
             booking.provider_cents += provider
+
+        for person in travelers or []:
+            booking.travelers.append(BookingTraveler(**person))
 
         db.session.commit()
         return booking

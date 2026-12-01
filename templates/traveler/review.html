@@ -7,7 +7,7 @@
   <div class="info-card mt-3">
     <p class="poster-kicker">Rate your guide</p>
     <h1 class="h2">How was {{ item.guide.user.full_name.split()[0] }}?</h1>
-    <p class="text-muted">Trip #{{ item.booking.id }} · {{ item.guide.country.name }} ·
+    <p class="text-muted">Trip {{ item.booking.reference }} · {{ item.guide.country.name }} ·
       {{ item.booking.start_date.strftime('%d %b') }}–{{ item.booking.end_date.strftime('%d %b %Y') }}</p>
 
     <form method="post">

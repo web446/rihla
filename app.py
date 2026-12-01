@@ -47,9 +47,10 @@ def create_app():
     from blueprints.admin import admin_bp
     from blueprints.auth import auth_bp
     from blueprints.guide import guide_bp
+    from blueprints.messages import messages_bp
     from blueprints.public import public_bp
     from blueprints.traveler import traveler_bp
-    for blueprint in (public_bp, auth_bp, traveler_bp, guide_bp, admin_bp):
+    for blueprint in (public_bp, auth_bp, traveler_bp, guide_bp, admin_bp, messages_bp):
         app.register_blueprint(blueprint)
 
     register_error_pages(app)

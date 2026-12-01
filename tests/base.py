@@ -86,3 +86,17 @@ class RihlaTestCase(unittest.TestCase):
     @staticmethod
     def user(email):
         return User.query.filter_by(email=email).first()
+
+    @staticmethod
+    def traveler_form(count, start=1):
+        """Valid checkout fields for `count` travelers (fake people, long-valid passports)."""
+        data = {}
+        for i in range(count):
+            data.update({
+                f"traveler-{i}-full_name": f"Test Traveler {chr(65 + i)}",
+                f"traveler-{i}-birth_date": "1995-01-01",
+                f"traveler-{i}-passport_number": f"LR{start + i:07d}",
+                f"traveler-{i}-passport_expiry": "2035-01-01",
+            })
+        return data
+

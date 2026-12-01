@@ -1,14 +1,37 @@
 {% extends "layout.html" %}
-{% block title %}Photo credits{% endblock %}
+{% block title %}Credits{% endblock %}
 
 {% block content %}
 <section class="container section">
   <p class="poster-kicker">Thank you</p>
-  <h1 class="section-title">Photo credits</h1>
+  <h1 class="section-title">Photo and data credits</h1>
   <p class="text-muted" style="max-width: 46rem">All photos on Rihla are real photographs from
     <a href="https://commons.wikimedia.org" target="_blank" rel="noopener">Wikimedia Commons</a>, shared by their
     authors under free licences (Creative Commons or public domain). These licences let anyone reuse a photo
     as long as the author and licence are credited, which is what this page does. No image on the site is AI-generated.</p>
+
+  {# Live data and map: every free service we use, and how it asks to be credited #}
+  <h2 class="h4 mt-5 mb-3">Live data, map and places</h2>
+  <div class="rihla-table table-responsive">
+    <table class="table">
+      <thead><tr><th>What</th><th>Service</th><th>Licence / terms</th></tr></thead>
+      <tbody>
+        <tr><td>Map, addresses, opening hours, extra restaurants</td>
+          <td><a href="https://www.openstreetmap.org" target="_blank" rel="noopener">OpenStreetMap</a> (map tiles + Nominatim search),
+            drawn with <a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a></td>
+          <td>© OpenStreetMap contributors, ODbL</td></tr>
+        <tr><td>Weather forecast and last year's weather</td>
+          <td><a href="https://open-meteo.com" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></td>
+          <td>CC BY 4.0</td></tr>
+        <tr><td>Exchange rates</td>
+          <td><a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">Rates By Exchange Rate API</a></td>
+          <td>Free open access, updated daily</td></tr>
+        <tr><td>Country and monument descriptions</td>
+          <td><a href="https://en.wikipedia.org" target="_blank" rel="noopener">Wikipedia</a></td>
+          <td>Text CC BY-SA 4.0</td></tr>
+      </tbody>
+    </table>
+  </div>
 
   {% for country in countries %}
     <h2 class="h4 mt-5 mb-3">{{ country.name }}</h2>

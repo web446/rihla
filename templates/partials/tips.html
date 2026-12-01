@@ -1,0 +1,18 @@
+{# "Smart tips" box. The tips come from services/suggestions.py -> tips_for_trip(). #}
+{% macro trip_tips(tips, slug) %}
+  {% if tips %}
+    <aside class="tips-card" aria-labelledby="tips-title">
+      <h2 id="tips-title" class="tips-title">💡 Smart tips</h2>
+      <ul class="tips-list">
+        {% for tip in tips %}
+          <li>
+            <span class="tip-icon" aria-hidden="true">{{ tip.icon }}</span>
+            <span>{{ tip.text }}
+              {% if tip.link_step %}<a href="{{ url_for('traveler.plan', slug=slug, step=tip.link_step) }}">See it →</a>{% endif %}
+            </span>
+          </li>
+        {% endfor %}
+      </ul>
+    </aside>
+  {% endif %}
+{% endmacro %}

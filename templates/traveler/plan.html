@@ -1,12 +1,13 @@
 {% extends "layout.html" %}
 {% from "partials/cards.html" import stars, guide_card with context %}
+{% from "partials/tips.html" import trip_tips %}
 {% block title %}Plan your trip to {{ country.name }}{% endblock %}
 
 {# One page for the 3 choosing steps (flight, stay, guide). `step` says which one to show. #}
 {% set headings = {
   "flight": ("✈️", "Choose your flight", "Pick the flight from Beirut. Its dates become the dates of your whole trip."),
   "stay":   ("🛏️", "Choose where to sleep", "Pick a hotel or apartment. We book one night for each night of your trip."),
-  "guide":  ("🧭", "Choose a local guide", "A guide is optional. We book one guide day for each day of your trip.")} %}
+  "guide":  ("🧭", "Choose a local guide", "A guide is optional. Choose how many days you want them, from 1 to the whole trip.")} %}
 {% set icon, heading, help = headings[step] %}
 {% set labels = [("flight", "Flight"), ("stay", "Stay"), ("guide", "Guide")] %}
 
@@ -102,8 +103,20 @@
                   <form method="post" class="mt-3 pt-3 border-top">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="item_id" value="{{ guide.id }}">
+                    {% set current = trip["items"]["guide"][1] if chosen else [2, max_guide_days]|min %}
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                      <label class="small" for="days-{{ guide.id }}">Days with {{ guide.user.full_name.split()[0] }}</label>
+                      <select id="days-{{ guide.id }}" name="quantity" class="form-select form-select-sm qty-select m-0"
+                              data-day-cents="{{ guide.price_per_day_cents }}">
+                        {% for n in range(1, max_guide_days + 1) %}
+                          <option value="{{ n }}" {{ 'selected' if n == current }}>{{ n }}</option>
+                        {% endfor %}
+                      </select>
+                      <span class="small text-muted">= <span data-guide-total>{{ (guide.price_per_day_cents * current)|money }}</span></span>
+                    </div>
                     <button class="btn btn-sm btn-red" type="submit" name="action" value="choose">
-                      {{ 'Chosen ✓' if chosen else 'Choose this guide' }}</button>
+                      {{ 'Chosen ✓ (update)' if chosen else 'Choose this guide' }}</button>
+                    <a class="btn btn-sm btn-link" href="{{ url_for('messages.with_guide', guide_id=guide.id) }}">💬 Ask a question</a>
                   </form>
                 {% endcall %}
               </div>
@@ -131,7 +144,8 @@
 
     {# ------------------ your trip so far ------------------ #}
     <aside class="col-lg-4">
-      <div class="receipt sticky-top" style="top: 90px">
+      <div class="sticky-top plan-side" style="top: 90px">
+      <div class="receipt">
         <div class="receipt-head">YOUR TRIP · {{ country.name|upper }}</div>
         {% if trip %}
           <ul class="receipt-lines">
@@ -148,7 +162,22 @@
           <p class="small text-muted mb-0">Nothing chosen yet. Pick something on the left and your total appears here.</p>
         {% endif %}
       </div>
+      <div class="mt-3">{{ trip_tips(tips, country.slug) }}</div>
+      </div>
     </aside>
   </div>
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Guide step: show "= $240.00" next to the days as soon as the number changes.
+  document.querySelectorAll("[data-day-cents]").forEach(function (select) {
+    const total = select.parentElement.querySelector("[data-guide-total]");
+    select.addEventListener("change", function () {
+      const cents = Number(select.dataset.dayCents) * Number(select.value);
+      total.textContent = "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2 });
+    });
+  });
+</script>
 {% endblock %}

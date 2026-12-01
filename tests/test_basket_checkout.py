@@ -29,8 +29,10 @@ class BasketTests(RihlaTestCase):
         self.add("stay", self.stay.id, 7)         # 7 x $110
         self.add("guide", self.aram.id, 2)        # 2 x $120
 
-    def checkout(self):
-        return self.client.post("/me/checkout", data={"csrf_token": self.csrf, "confirm_simulated": "yes"})
+    def checkout(self, travelers=2):
+        """Pay, with the details of the travelers (2 = the 2 seats of fill_basket)."""
+        data = {"csrf_token": self.csrf, "confirm_simulated": "yes", **self.traveler_form(travelers)}
+        return self.client.post("/me/checkout", data=data)
 
     # ---- tests ----
     def test_visitors_must_log_in_to_book(self):
@@ -67,7 +69,8 @@ class BasketTests(RihlaTestCase):
         count_before = Booking.query.count()
 
         response = self.checkout()
-        self.assertIn("/me/trips?new=", response.location)
+        self.assertIn("/me/trips/", response.location)       # the confirmation page
+        self.assertIn("new=1", response.location)
         self.assertEqual(Booking.query.count(), count_before + 1)
 
         booking = Booking.query.order_by(Booking.id.desc()).first()
@@ -79,7 +82,7 @@ class BasketTests(RihlaTestCase):
         self.assertEqual(self.flight.seats_available, seats_before - 2)
         self.assertIn("Your basket is empty", self.page("/me/basket"))
         trips = self.page(f"/me/trips?new={booking.id}")
-        self.assertIn(f"Trip #{booking.id}", trips)
+        self.assertIn(booking.reference, trips)              # e.g. "RH-7K2Q9M"
         self.assertIn("postmark", trips)                     # the BOOKED stamp
 
     def test_cancel_gives_seats_back_only_once(self):
@@ -117,4 +120,4 @@ class BasketTests(RihlaTestCase):
                                                     "start": start.isoformat(),
                                                     "end": (start + timedelta(days=3)).isoformat()})
         self.assertEqual(self.client.get("/me/checkout").status_code, 200)
-        self.assertIn("new=", self.checkout().location)
+        self.assertIn("new=1", self.checkout(travelers=1).location)   # no flight -> 1 traveler

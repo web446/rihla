@@ -45,7 +45,15 @@ class PlanWizardTests(RihlaTestCase):
         self.assertTrue(self.choose("guide", self.guide.id).location.endswith("/me/basket"))
         basket_page = self.page("/me/basket")
         self.assertIn(f"{nights} night(s)", basket_page)
-        self.assertIn(f"{nights + 1} day(s)", basket_page)
+        self.assertIn("2 day(s)", basket_page)               # guide: 2 days unless the traveler picks more
+
+    def test_traveler_picks_the_guide_days(self):
+        self.choose("flight", self.flight.id, 1)
+        nights = (self.flight.return_date - self.flight.depart_date).days
+        self.choose("guide", self.guide.id, 4)
+        self.assertIn("4 day(s)", self.page("/me/basket"))
+        self.choose("guide", self.guide.id, 99)                  # never more days than the trip has
+        self.assertIn(f"{nights + 1} day(s)", self.page("/me/basket"))
 
     def test_skip_moves_on_without_adding_anything(self):
         response = self.client.post("/me/plan/armenia/flight", data={"csrf_token": self.csrf, "action": "skip"})
@@ -81,6 +89,7 @@ class PlanWizardTests(RihlaTestCase):
     def test_full_booking_through_the_steps(self):
         self.choose("flight", self.flight.id, 1)
         self.choose("stay", self.stay.id)
-        response = self.client.post("/me/checkout", data={"csrf_token": self.csrf, "confirm_simulated": "yes"})
+        response = self.client.post("/me/checkout", data={"csrf_token": self.csrf, "confirm_simulated": "yes",
+                                                          **self.traveler_form(1)})
         self.assertEqual(response.status_code, 302)
         self.assertIn("/me/trips", response.location)

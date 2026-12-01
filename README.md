@@ -42,6 +42,10 @@ cost of the trip. Then book the whole trip in a few clicks.
 Each country page shows a **"With a Lebanese passport"** card (entry type, maximum stay, direct flight,
 popularity with Lebanese travelers, conditions), real photos, monuments with entry prices, restaurants with a
 must-try dish, stays, flights with seats left, approved guides with ratings, and a **live trip-cost calculator**.
+It also shows **live data**: the weather now and for 7 days (Open-Meteo), the exchange rate to the local currency and
+to Lebanese pounds with a converter (ExchangeRate-API), and real descriptions from **Wikipedia**. A **map**
+(OpenStreetMap + Leaflet) shows every monument, restaurant and stay at its real position, with addresses and opening
+hours, and can find more restaurants nearby, live.
 The research behind the list is in [docs/VISA_RESEARCH.md](docs/VISA_RESEARCH.md). Visa rules change: the site
 reminds travelers to confirm with official sources.
 
@@ -49,13 +53,18 @@ reminds travelers to confirm with official sources.
 **Traveler**
 - Sign up, log in, log out.
 - Search destinations by month, days, budget, interest, and "no visa needed in advance".
-- Press **Plan this trip**: pick a flight, then a stay, then a guide in **3 simple steps** (each can be skipped), review the total and pay on a **simulated checkout**.
+- **Ideas for you**: 3 smart suggestions on the homepage (warm weather, cheapest flights, countries not visited yet), each with its reasons.
+- Press **Plan this trip**: pick a flight, then a stay, then a guide (and how many days) in **3 simple steps** (each can be skipped), with **smart tips** on the side, review the total and pay on a **simulated checkout**.
+- At checkout, enter **each traveler's name and passport** (one per seat). The passport must be valid 6 months after the return; country rules (Georgia's insurance, Egypt's conditions) are tick boxes.
+- **Booking confirmation** with a booking reference (e.g. `RH-7K2Q9M`), day-by-day itinerary, travelers (passport masked), "Before you go" checklist and the weather for the trip; print / save as PDF, add to calendar (`.ics`).
+- **Messages**: write to a guide before booking or before the trip; new replies appear without reloading.
 - **My Trips**: upcoming, past and cancelled trips; cancel an upcoming trip (flight seats are released).
 - **Rate a guide** (1-5 stars + comment), only after a finished trip with that guide.
 
 **Guide**
 - Sign up as a guide (country, languages, bio, daily price). The profile stays **pending** until an admin approves it.
 - Dashboard: approval status, bookings, **earnings after commission**, average rating and reviews.
+- **Messages** from travelers, with an unread counter in the menu.
 - Edit the profile (a rejected guide who edits is sent back for approval).
 
 **Admin**
@@ -97,7 +106,7 @@ reminds travelers to confirm with official sources.
 
 ## Database design
 
-11 tables. Money is stored as **whole cents** (integers), so $12.50 is `1250` and there are no rounding errors.
+14 tables. Money is stored as **whole cents** (integers), so $12.50 is `1250` and there are no rounding errors.
 
 ```mermaid
 erDiagram
@@ -171,7 +180,8 @@ erDiagram
     }
 ```
 
-Also: `settings` (the commission rate).
+Also: `settings` (the commission rate), `booking_travelers` (the people on a trip: name, birth date, passport),
+`conversations` and `messages` (chats between travelers and guides).
 The full SQL is in [database/schema.sql](database/schema.sql) (generated from `models.py`).
 
 ---
@@ -183,8 +193,9 @@ rihla/
 ├─ app.py               application factory, error pages, CLI commands (init-db, db-summary)
 ├─ config.py            settings read from .env
 ├─ extensions.py        SQLAlchemy object + SQLite foreign keys ON
-├─ models.py            the 11 tables as Python classes
+├─ models.py            the 14 tables as Python classes
 ├─ seed.py / photos.py  sample data (6 countries, users, bookings) and real photo credits
+├─ places.py            real coordinates, addresses, opening hours (OpenStreetMap) and Wikipedia titles
 ├─ security.py          login sessions, @role_required, CSRF tokens
 ├─ validators.py        server-side form validation
 ├─ services/            business logic (the rules), used by the routes
@@ -192,10 +203,12 @@ rihla/
 │  ├─ pricing.py        commission split, trip estimate, money formatting
 │  ├─ search.py         countries, flights, stays, guides with ratings
 │  ├─ basket.py         trip basket stored in the session
-│  └─ reviews.py        who may review a guide
-├─ blueprints/          routes: public, auth, traveler, guide, admin (+ admin_resources)
+│  ├─ reviews.py        who may review a guide
+│  └─ suggestions.py    "Ideas for you" and "Smart tips" (simple, explainable rules)
+├─ blueprints/          routes: public, auth, traveler, guide, admin (+ admin_resources), messages
 ├─ templates/           Jinja pages (layout.html + one folder per role)
-├─ static/              css/style.css, js/main.js, js/calculator.js
+├─ static/              css/style.css, js/main.js, js/calculator.js, js/live.js (weather, rates, Wikipedia),
+│                       js/map.js (map), js/chat.js (messages)
 ├─ database/schema.sql  exported SQL schema
 ├─ tests/               automated tests (Python's built-in unittest)
 └─ docs/                CODE_GUIDE.md (every file explained + exam questions), PLAN.md, VISA_RESEARCH.md, screenshots/
@@ -253,7 +266,7 @@ Local, fake accounts created by `init-db`:
 
 ## Automated tests
 
-60 tests check the main rules of the site. They use Python's built-in **unittest**, so nothing extra
+95 tests check the main rules of the site. They use Python's built-in **unittest**, so nothing extra
 has to be installed. From the `rihla` folder:
 
 ```powershell
@@ -271,6 +284,8 @@ in any order and never change `instance/rihla.db`.
 | `tests/test_basket_checkout.py` | Basket total, simulated checkout, booking amounts, My Trips, cancel, privacy between travelers |
 | `tests/test_reviews_and_guides.py` | Rating a guide once (past trips only), guide earnings, admin approves / rejects guides |
 | `tests/test_admin.py` | Admin pages, adding and editing content, seat rules, delete rules, commission setting |
+| `tests/test_plan_wizard.py` | The "Plan your trip" steps: login needed, skip, wrong items refused, guide days, full booking |
+| `tests/test_new_features.py` | Travelers' details and passport rules, booking confirmation and calendar, messages (privacy, escaping), smart suggestions, map data |
 
 The sample data uses fixed dates (flights from December 2026 to 2027), so the tests are meant to run before those flights leave.
 
@@ -339,6 +354,9 @@ with the file and function to open for each answer.
 - **Visa and travel research:** sources listed in [docs/VISA_RESEARCH.md](docs/VISA_RESEARCH.md)
   (Wikipedia, Beirut airport statistics, Turkish embassy, flight trackers). Rules change: always check official sources.
 - **Fonts:** [Fraunces](https://fonts.google.com/specimen/Fraunces) and [Inter](https://fonts.google.com/specimen/Inter) (Google Fonts, SIL Open Font License).
-- **Bootstrap 5** (MIT License).
+- **Bootstrap 5** (MIT License), **Leaflet** (BSD-2).
+- **Live data:** map tiles, place positions, addresses and opening hours © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL);
+  [Weather data by Open-Meteo.com](https://open-meteo.com) (CC BY 4.0); [Rates By Exchange Rate API](https://www.exchangerate-api.com);
+  descriptions from [Wikipedia](https://en.wikipedia.org) (CC BY-SA 4.0). All are listed on the site's credits page.
 - Hotels, restaurants and monuments are real places; prices, flights, guides and travelers are **simulated** for this project.
 - Development was assisted by Claude (Anthropic), an AI assistant, as declared in the project report.

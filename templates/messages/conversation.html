@@ -1,0 +1,64 @@
+{% extends "layout.html" %}
+{% block title %}Chat with {{ other.full_name }}{% endblock %}
+
+{# One conversation. When `conversation` is None, the traveler is writing to a guide for the first time. #}
+{% block content %}
+<section class="container section chat-page">
+  <a class="back-link dark" href="{{ url_for('messages.inbox') }}">← All messages</a>
+
+  <div class="chat-head">
+    <span class="avatar" aria-hidden="true">{{ other.full_name.split()|map('first')|join('')|upper }}</span>
+    <div>
+      <h1 class="h3 mb-0">{{ other.full_name }}</h1>
+      {% if g.user.role == 'traveler' %}
+        <p class="small text-muted mb-0">Guide in {{ guide.country.name }} · speaks {{ guide.language_list()|join(', ') }} ·
+          <a href="{{ url_for('public.guide_profile', guide_id=guide.id) }}">profile</a></p>
+      {% else %}
+        <p class="small text-muted mb-0">Traveler</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div id="chat" class="chat-box"
+       data-poll-url="{{ url_for('messages.new_messages', conversation_id=conversation.id) if conversation else '' }}"
+       data-last-id="{{ conversation.last_message.id if conversation and conversation.last_message else 0 }}">
+    <ol class="chat-list" aria-live="polite" aria-label="Messages">
+      {% if conversation %}
+        {% for m in conversation.messages %}
+          <li class="bubble {{ 'mine' if m.sender_id == g.user.id else 'theirs' }}">
+            <p>{{ m.body }}</p>
+            <span class="bubble-time">{{ m.created_at.strftime('%d %b, %H:%M') }}</span>
+          </li>
+        {% endfor %}
+      {% else %}
+        <li class="chat-empty">Say hello to {{ other.full_name.split()[0] }}: ask about dates, what to see, the meeting point or the language.</li>
+      {% endif %}
+    </ol>
+  </div>
+
+  {% set action = url_for('messages.conversation', conversation_id=conversation.id) if conversation
+                  else url_for('messages.with_guide', guide_id=guide.id) %}
+  <form method="post" action="{{ action }}" class="chat-form" id="bottom">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if not conversation %}
+      <div class="quick-questions" aria-label="Quick questions">
+        {% for q in ["Are you available on my trip dates?", "Can you plan a day for a family with children?",
+                     "Where do we meet on the first day?"] %}
+          <button type="button" class="btn btn-sm btn-chip" data-quick="{{ q }}">{{ q }}</button>
+        {% endfor %}
+      </div>
+    {% endif %}
+    <label class="visually-hidden" for="message-body">Your message</label>
+    <textarea id="message-body" name="body" rows="3" maxlength="1000" required
+              class="form-control {{ 'is-invalid' if errors.get('body') }}"
+              placeholder="Write a message… (Enter to send, Shift+Enter for a new line)">{{ values.get('body', '') }}</textarea>
+    {% if errors.get('body') %}<div class="invalid-feedback">{{ errors.body }}</div>{% endif %}
+    <div class="d-flex justify-content-between align-items-center mt-2">
+      <span class="small text-muted">🔒 Never share passwords or card numbers in messages. <span class="chat-count"></span></span>
+      <button class="btn btn-red" type="submit">Send</button>
+    </div>
+  </form>
+</section>
+{% endblock %}
+
+{% block scripts %}<script src="{{ asset('js/chat.js') }}"></script>{% endblock %}

@@ -13,6 +13,8 @@ CREATE TABLE users (
 	CONSTRAINT ck_user_role CHECK (role IN ('traveler', 'guide', 'admin'))
 );
 
+CREATE UNIQUE INDEX ix_users_email ON users (email);
+
 CREATE TABLE countries (
 	id INTEGER NOT NULL, 
 	name VARCHAR(80) NOT NULL, 
@@ -33,6 +35,11 @@ CREATE TABLE countries (
 	entry_notes TEXT NOT NULL, 
 	popularity INTEGER NOT NULL, 
 	popularity_note VARCHAR(200) NOT NULL, 
+	requires_insurance BOOLEAN NOT NULL, 
+	wiki_title VARCHAR(120), 
+	main_city VARCHAR(80), 
+	latitude FLOAT, 
+	longitude FLOAT, 
 	PRIMARY KEY (id), 
 	CONSTRAINT ck_country_entry CHECK (entry_type IN ('visa_free', 'visa_on_arrival', 'conditional', 'evisa')), 
 	CONSTRAINT ck_country_popularity CHECK (popularity BETWEEN 1 AND 5), 
@@ -73,6 +80,9 @@ CREATE TABLE monuments (
 	image VARCHAR(500), 
 	image_credit VARCHAR(300), 
 	image_source VARCHAR(500), 
+	wiki_title VARCHAR(120), 
+	latitude FLOAT, 
+	longitude FLOAT, 
 	PRIMARY KEY (id), 
 	CONSTRAINT ck_monument_cost CHECK (entry_cost_cents >= 0), 
 	FOREIGN KEY(country_id) REFERENCES countries (id)
@@ -88,6 +98,12 @@ CREATE TABLE restaurants (
 	price_range VARCHAR(3) NOT NULL, 
 	avg_meal_cost_cents INTEGER NOT NULL, 
 	image VARCHAR(255), 
+	address VARCHAR(200), 
+	opening_hours VARCHAR(200), 
+	website VARCHAR(300), 
+	latitude FLOAT, 
+	longitude FLOAT, 
+	location_is_approximate BOOLEAN NOT NULL, 
 	PRIMARY KEY (id), 
 	CONSTRAINT ck_restaurant_price CHECK (price_range IN ('$', '$$', '$$$')), 
 	FOREIGN KEY(country_id) REFERENCES countries (id)
@@ -103,6 +119,9 @@ CREATE TABLE stays (
 	price_per_night_cents INTEGER NOT NULL, 
 	rating FLOAT NOT NULL, 
 	image VARCHAR(255), 
+	latitude FLOAT, 
+	longitude FLOAT, 
+	location_is_approximate BOOLEAN NOT NULL, 
 	PRIMARY KEY (id), 
 	CONSTRAINT ck_stay_type CHECK (type IN ('hotel', 'apartment')), 
 	CONSTRAINT ck_stay_price CHECK (price_per_night_cents > 0), 
@@ -139,9 +158,22 @@ CREATE TABLE bookings (
 	provider_cents INTEGER NOT NULL, 
 	status VARCHAR(10) NOT NULL, 
 	created_at DATETIME NOT NULL, 
+	reference VARCHAR(12) NOT NULL, 
 	PRIMARY KEY (id), 
 	CONSTRAINT ck_booking_status CHECK (status IN ('confirmed', 'cancelled')), 
-	FOREIGN KEY(traveler_id) REFERENCES users (id)
+	FOREIGN KEY(traveler_id) REFERENCES users (id), 
+	UNIQUE (reference)
+);
+
+CREATE TABLE booking_travelers (
+	id INTEGER NOT NULL, 
+	booking_id INTEGER NOT NULL, 
+	full_name VARCHAR(80) NOT NULL, 
+	birth_date DATE NOT NULL, 
+	passport_number VARCHAR(12) NOT NULL, 
+	passport_expiry DATE NOT NULL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(booking_id) REFERENCES bookings (id)
 );
 
 CREATE TABLE booking_items (
@@ -166,6 +198,17 @@ CREATE TABLE booking_items (
 	FOREIGN KEY(guide_id) REFERENCES guide_profiles (id)
 );
 
+CREATE TABLE conversations (
+	id INTEGER NOT NULL, 
+	traveler_id INTEGER NOT NULL, 
+	guide_id INTEGER NOT NULL, 
+	created_at DATETIME NOT NULL, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_conversation_pair UNIQUE (traveler_id, guide_id), 
+	FOREIGN KEY(traveler_id) REFERENCES users (id), 
+	FOREIGN KEY(guide_id) REFERENCES guide_profiles (id)
+);
+
 CREATE TABLE reviews (
 	id INTEGER NOT NULL, 
 	booking_item_id INTEGER NOT NULL, 
@@ -182,4 +225,15 @@ CREATE TABLE reviews (
 	FOREIGN KEY(traveler_id) REFERENCES users (id)
 );
 
-CREATE UNIQUE INDEX ix_users_email ON users (email);
+CREATE TABLE messages (
+	id INTEGER NOT NULL, 
+	conversation_id INTEGER NOT NULL, 
+	sender_id INTEGER NOT NULL, 
+	body TEXT NOT NULL, 
+	created_at DATETIME NOT NULL, 
+	read_at DATETIME, 
+	PRIMARY KEY (id), 
+	CONSTRAINT ck_message_length CHECK (length(body) BETWEEN 1 AND 1000), 
+	FOREIGN KEY(conversation_id) REFERENCES conversations (id), 
+	FOREIGN KEY(sender_id) REFERENCES users (id)
+);

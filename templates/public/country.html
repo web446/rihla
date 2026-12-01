@@ -3,6 +3,8 @@
 {% from "partials/book.html" import add_to_trip with context %}
 {% from "partials/passport.html" import entry_badge, popularity %}
 {% block title %}{{ country.name }}{% endblock %}
+{# The map library (Leaflet), only on this page #}
+{% block head %}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">{% endblock %}
 
 {% block content %}
 {# ---------------- Country poster header ---------------- #}
@@ -44,8 +46,8 @@
 {# ---------------- Sticky section menu (scrolls sideways on phones) ---------------- #}
 <nav class="section-nav" aria-label="Sections">
   <div class="container">
-    {% for anchor, label in [("overview", "Overview"), ("see", "See"), ("eat", "Eat"), ("stay", "Stay"),
-                             ("fly", "Fly"), ("guides", "Guides"), ("plan", "Trip cost")] %}
+    {% for anchor, label in [("overview", "Overview"), ("see", "See"), ("eat", "Eat"), ("map", "Map"),
+                             ("stay", "Stay"), ("fly", "Fly"), ("guides", "Guides"), ("plan", "Trip cost")] %}
       <a href="#{{ anchor }}">{{ label }}</a>
     {% endfor %}
   </div>
@@ -60,6 +62,14 @@
         <h2 class="section-title">Overview</h2>
         <p class="lead">{{ country.description }}</p>
         <div>{% for tag in country.tag_list() %}<span class="chip">{{ tag }}</span>{% endfor %}</div>
+
+        {# ----- Real description, loaded live from Wikipedia by static/js/live.js ----- #}
+        {% if country.wiki_title %}
+          <div class="wiki-card mt-4">
+            <h3 class="h6 wiki-title">📖 About {{ country.name }} <span>from Wikipedia</span></h3>
+            <div data-wiki-auto="{{ country.wiki_title }}" aria-live="polite"></div>
+          </div>
+        {% endif %}
 
         {# ----- Entry rules for a Lebanese passport (the core idea of Rihla) ----- #}
         <aside class="passport-card mt-4" aria-labelledby="passport-title">
@@ -86,11 +96,43 @@
         </aside>
       </div>
       <div class="col-lg-5">
+        {# ----- LIVE boxes: filled by static/js/live.js (weather + money) ----- #}
+        {% if country.latitude %}
+          <div class="live-card" data-weather data-lat="{{ country.latitude }}" data-lng="{{ country.longitude }}"
+               data-city="{{ country.main_city }}">
+            <div class="live-head"><span class="live-dot" aria-hidden="true"></span>
+              <span class="live-title">Live weather · {{ country.main_city }}</span></div>
+            <div class="live-body" aria-live="polite"><p class="small text-muted mb-0">Loading…</p></div>
+            <p class="live-source"><a href="https://open-meteo.com" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p>
+          </div>
+        {% endif %}
+        {% if country.currency_code %}
+          <div class="live-card" data-money data-code="{{ country.currency_code }}">
+            <div class="live-head"><span class="live-dot" aria-hidden="true"></span>
+              <span class="live-title">Live exchange rate · {{ country.currency }}</span></div>
+            <div class="live-body" aria-live="polite"><p class="small text-muted mb-0">Loading…</p></div>
+            <div class="converter" hidden>
+              <label class="small" for="usd-amount">Convert</label>
+              <div class="d-flex align-items-center gap-2">
+                <span>$</span><input id="usd-amount" type="number" min="0" step="1" value="100" class="form-control form-control-sm">
+              </div>
+              <output for="usd-amount" class="converter-out">—</output>
+            </div>
+            <label class="small d-block mt-2" hidden>Show the prices on this page in
+              <select class="form-select form-select-sm mt-1" data-price-currency hidden>
+                <option value="USD">US dollars ($)</option>
+                <option value="LOCAL">{{ country.currency }}</option>
+                <option value="LBP">Lebanese pounds (LBP)</option>
+              </select>
+            </label>
+            <p class="live-source">Loading rates…</p>
+          </div>
+        {% endif %}
         <dl class="facts">
           <div><dt>Best time</dt><dd>{{ country.best_time }}</dd></div>
           <div><dt>Currency</dt><dd>{{ country.currency }}</dd></div>
           <div><dt>Language</dt><dd>{{ country.language }}</dd></div>
-          <div><dt>Daily spend</dt><dd>≈ {{ country.avg_daily_spend_cents|money }} / person</dd></div>
+          <div><dt>Daily spend</dt><dd><span data-cents="{{ country.avg_daily_spend_cents }}">≈ {{ country.avg_daily_spend_cents|money }}</span> / person</dd></div>
         </dl>
         {# Mini calendar: warm months highlighted #}
         <div class="month-strip" aria-label="Warm months">
@@ -123,10 +165,20 @@
             {% endif %}
             <div class="d-flex justify-content-between align-items-start gap-2">
               <h3 class="h5">{{ m.name }}</h3>
-              <span class="ticket">{{ 'Free' if m.entry_cost_cents == 0 else m.entry_cost_cents|money }}</span>
+              <span class="ticket" data-cents="{{ m.entry_cost_cents }}">{{ 'Free' if m.entry_cost_cents == 0 else m.entry_cost_cents|money }}</span>
             </div>
             <p class="small text-muted mb-1">📍 {{ m.city }}</p>
-            <p class="small mb-0">{{ m.description }}</p>
+            <p class="small mb-2">{{ m.description }}</p>
+            <div class="card-actions">
+              {% if m.wiki_title %}
+                <button type="button" class="btn-link-small" data-wiki-more="{{ m.wiki_title }}"
+                        aria-expanded="false" aria-controls="wiki-m{{ m.id }}">📖 Read more</button>
+              {% endif %}
+              {% if m.latitude %}
+                <button type="button" class="btn-link-small" data-show-on-map="monument-{{ m.id }}">📍 Map</button>
+              {% endif %}
+            </div>
+            <div id="wiki-m{{ m.id }}" class="wiki-more" hidden aria-live="polite"></div>
           </article>
         </div>
       {% endfor %}
@@ -136,7 +188,8 @@
   {# ---------------- Food ---------------- #}
   <section id="eat" class="country-section">
     <h2 class="section-title">Eat like a local</h2>
-    <p class="text-muted">Restaurants are suggestions, so there is nothing to book: just walk in. Prices are an average meal per person.</p>
+    <p class="text-muted">Restaurants are suggestions, so there is nothing to book: just walk in. Prices are an average meal per person.
+      Addresses and opening hours: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.</p>
     <div class="row g-3">
       {% for r in restaurants %}
         <div class="col-md-6">
@@ -145,13 +198,46 @@
               <h3 class="h5 mb-0">{{ r.name }}</h3>
               <span class="price-range" title="Price range">{{ r.price_range }}</span>
             </div>
-            <p class="small text-muted mb-2">📍 {{ r.city }} · ≈ {{ r.avg_meal_cost_cents|money }} per person</p>
+            <p class="small text-muted mb-2">{{ r.city }} · <span data-cents="{{ r.avg_meal_cost_cents }}">≈ {{ r.avg_meal_cost_cents|money }}</span> per person</p>
             <p class="must-try">Must try: <strong>{{ r.must_try_dish }}</strong></p>
-            <p class="small mb-0">{{ r.description }}</p>
+            <p class="small mb-2">{{ r.description }}</p>
+            {# Real details from OpenStreetMap #}
+            <ul class="place-facts">
+              {% if r.address %}<li>📍 {{ r.address }}{% if r.location_is_approximate %} <span class="text-muted">(area)</span>{% endif %}</li>{% endif %}
+              {% if r.opening_hours %}<li>🕒 {{ r.opening_hours|opening_hours }}</li>{% endif %}
+            </ul>
+            <div class="card-actions">
+              {% if r.latitude %}
+                <button type="button" class="btn-link-small" data-show-on-map="restaurant-{{ r.id }}">📍 Map</button>
+                <a class="btn-link-small" target="_blank" rel="noopener"
+                   href="https://www.google.com/maps/dir/?api=1&destination={{ r.latitude }},{{ r.longitude }}">🧭 Directions ↗</a>
+              {% endif %}
+              {% if r.website %}<a class="btn-link-small" href="{{ r.website }}" target="_blank" rel="noopener">🌐 Website ↗</a>{% endif %}
+            </div>
           </article>
         </div>
       {% endfor %}
     </div>
+  </section>
+
+  {# ---------------- Map (static/js/map.js) ---------------- #}
+  <section id="map" class="country-section">
+    <h2 class="section-title">Map</h2>
+    <p class="text-muted">Every monument, restaurant and stay on this page, at its real position (OpenStreetMap).
+      Click a pin for details and directions.</p>
+    <div class="map-filters" role="group" aria-label="Show on the map">
+      <label><input type="checkbox" data-map-filter="monument" checked> 🏛️ Monuments</label>
+      <label><input type="checkbox" data-map-filter="restaurant" checked> 🍽️ Restaurants</label>
+      <label><input type="checkbox" data-map-filter="stay" checked> 🛏️ Stays</label>
+    </div>
+    <div id="country-map" class="country-map" data-lat="{{ country.latitude or 0 }}" data-lng="{{ country.longitude or 0 }}"
+         role="region" aria-label="Map of {{ country.name }}"></div>
+    <div class="map-tools">
+      <button type="button" id="more-restaurants" class="btn btn-sm btn-outline-ink">🍴 Find more restaurants in this area (live)</button>
+      <span id="more-status" class="small text-muted" aria-live="polite">Zoom in on a city or neighbourhood, then press the button.</span>
+    </div>
+    {# The places as JSON for map.js. tojson escapes everything, so this is safe. #}
+    <script type="application/json" id="map-data">{{ map_places|tojson }}</script>
   </section>
 
   {# ---------------- Stays ---------------- #}
@@ -166,7 +252,10 @@
             <p class="small text-muted mb-1">📍 {{ s.city }}</p>
             <div class="mb-2">{{ stars(s.rating) }}</div>
             <p class="small flex-grow-1">{{ s.description }}</p>
-            <p class="mb-2"><strong class="price">{{ s.price_per_night_cents|money }}</strong>
+            {% if s.latitude %}
+              <p class="mb-1"><button type="button" class="btn-link-small p-0" data-show-on-map="stay-{{ s.id }}">📍 Map{{ ' (area)' if s.location_is_approximate }}</button></p>
+            {% endif %}
+            <p class="mb-2"><strong class="price" data-cents="{{ s.price_per_night_cents }}">{{ s.price_per_night_cents|money }}</strong>
               <span class="small text-muted">/ night</span></p>
             {{ add_to_trip("stay", s, "nights", "stay", default=3, max=30) }}
           </article>
@@ -191,7 +280,7 @@
               </div>
             </div>
             <div class="fp-stub">
-              <strong class="price">{{ f.price_cents|money }}</strong>
+              <strong class="price" data-cents="{{ f.price_cents }}">{{ f.price_cents|money }}</strong>
               <span class="small">round trip / seat</span>
               <span class="seats {{ 'low' if f.seats_available <= 5 }}">{{ f.seats_available }} seats left</span>
               {{ add_to_trip("flight", f, "seats", "fly", default=1, max=[9, f.seats_available]|min) }}
@@ -291,7 +380,7 @@
             <li class="text-muted">Choose a flight, a stay or a guide…</li>
           </ul>
           <div class="receipt-total"><span>Estimated total</span><strong id="receipt-total">$0.00</strong></div>
-          <p class="small text-muted mb-0 mt-2">This is an estimate. Use the "Add to trip" buttons above to book.</p>
+          <p class="small text-muted mb-0 mt-2">This is an estimate. Press "Plan this trip" at the top to book.</p>
         </div>
       </div>
     </div>
@@ -301,4 +390,7 @@
 
 {% block scripts %}
 <script src="{{ asset('js/calculator.js') }}"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{{ asset('js/map.js') }}"></script>
+<script src="{{ asset('js/live.js') }}"></script>
 {% endblock %}

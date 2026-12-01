@@ -16,9 +16,10 @@ travelers) and the apartments are fictional.
 from datetime import date
 
 from extensions import db
-from models import (Country, Flight, GuideProfile, Monument, Restaurant, Review,
-                    Setting, Stay, User)
+from models import (Conversation, Country, Flight, GuideProfile, Message, Monument, Restaurant,
+                    Review, Setting, Stay, User)
 from photos import PHOTOS   # real photos from Wikimedia Commons, with author + licence
+import places               # real coordinates, addresses and Wikipedia titles (OpenStreetMap)
 from services.booking import create_booking
 
 # ---------------------------------------------------------------------------
@@ -362,21 +363,35 @@ def seed_database():
             entry_type=c["entry_type"], max_stay=c["max_stay"], entry_notes=c["entry_notes"],
             popularity=c["popularity"], popularity_note=c["popularity_note"],
         )
+        info = places.COUNTRY_INFO.get(c["slug"], {})
+        country.wiki_title, country.main_city = info.get("wiki"), info.get("city")
+        country.latitude, country.longitude = info.get("lat"), info.get("lng")
+        country.requires_insurance = info.get("insurance", False)
         photo = PHOTOS.get(f"country:{c['slug']}")
         if photo:
             country.hero_image, country.hero_credit, country.hero_source = photo["url"], photo["credit"], photo["source"]
         for name, city, cost, desc in c["monuments"]:
-            monument = Monument(name=name, city=city, entry_cost_cents=usd(cost), description=desc)
+            real = places.MONUMENTS.get(name, {})
+            monument = Monument(name=name, city=city, entry_cost_cents=usd(cost), description=desc,
+                                wiki_title=real.get("wiki"), latitude=real.get("lat"), longitude=real.get("lng"))
             photo = PHOTOS.get(f"monument:{name}")
             if photo:
                 monument.image, monument.image_credit, monument.image_source = photo["url"], photo["credit"], photo["source"]
             country.monuments.append(monument)
         for name, city, dish, price_range, meal, desc in c["restaurants"]:
-            country.restaurants.append(Restaurant(name=name, city=city, must_try_dish=dish, price_range=price_range,
-                                                  avg_meal_cost_cents=usd(meal), description=desc))
+            real = places.RESTAURANTS.get(name, {})
+            country.restaurants.append(Restaurant(
+                name=name, city=city, must_try_dish=dish, price_range=price_range,
+                avg_meal_cost_cents=usd(meal), description=desc,
+                address=real.get("address", ""), opening_hours=real.get("hours", ""),
+                website=real.get("website", ""), latitude=real.get("lat"), longitude=real.get("lng"),
+                location_is_approximate=real.get("approx", False)))
         for name, stay_type, city, night, rating, desc in c["stays"]:
+            real = places.STAYS.get(name, {})
             country.stays.append(Stay(name=name, type=stay_type, city=city, price_per_night_cents=usd(night),
-                                      rating=rating, description=desc))
+                                      rating=rating, description=desc, latitude=real.get("lat"),
+                                      longitude=real.get("lng"),
+                                      location_is_approximate=real.get("approx", False)))
         for airline, number, to_city, stops, depart, ret, price, seats in c["flights"]:
             country.flights.append(Flight(airline=airline, flight_number=number, from_city="Beirut",
                                           to_city=to_city, stops=stops, depart_date=depart, return_date=ret,
@@ -437,10 +452,16 @@ def seed_database():
 
     # The test traveler's upcoming trip: includes a flight, so seats go down by 2.
     kl = flight[("TK60", date(2027, 4, 9))]
+    # (fake passport details, only for the demo)
     create_booking(maya, [
         {"type": "flight", "id": kl.id, "quantity": 2},
         {"type": "stay", "id": stay["George Town Heritage Shophouse"].id, "quantity": 10},
-    ], kl.depart_date, kl.return_date)
+    ], kl.depart_date, kl.return_date, travelers=[
+        {"full_name": "Maya Khoury", "birth_date": date(1998, 5, 14),
+         "passport_number": "LR1234567", "passport_expiry": date(2030, 8, 1)},
+        {"full_name": "Rami Khoury", "birth_date": date(1996, 2, 3),
+         "passport_number": "LR7654321", "passport_expiry": date(2029, 11, 20)},
+    ])
 
     # An upcoming trip by another traveler (so the guide and admin dashboards have data).
     sharm = flight[("ME5501", date(2027, 3, 20))]
@@ -448,6 +469,23 @@ def seed_database():
         {"type": "flight", "id": sharm.id, "quantity": 1},
         {"type": "stay", "id": stay["Rixos Sharm El Sheikh"].id, "quantity": 5},
         {"type": "guide", "id": guides["nour"].id, "quantity": 2},
-    ], sharm.depart_date, sharm.return_date)
+    ], sharm.depart_date, sharm.return_date, travelers=[
+        {"full_name": "Karim Nassar", "birth_date": date(1990, 9, 9),
+         "passport_number": "LR2468135", "passport_expiry": date(2031, 1, 15)},
+    ])
 
-    db.session.commit()  # saves the reviews
+    # 5. A chat between the test traveler and the test guide (so both inboxes have something).
+    #    The guide has not read the last message yet -> "1 unread" in the guide's menu.
+    chat = Conversation(traveler=maya, guide=aram)
+    db.session.add(chat)
+    for sender, text in [
+        (maya, "Hi Aram! We're thinking of Armenia in May. Is 2 days enough for Garni, Geghard and Lake Sevan?"),
+        (aram.user, "Barev Maya! Yes: Garni and Geghard on day 1, Lake Sevan and Dilijan on day 2. "
+                    "May is perfect, the apricot trees are in bloom."),
+        (maya, "Amazing, thank you! Do you also speak Arabic? My parents may join us."),
+    ]:
+        chat.messages.append(Message(sender=sender, body=text))
+    for message in chat.messages[:-1]:
+        message.read_at = message.created_at
+
+    db.session.commit()  # saves the reviews and the chat
