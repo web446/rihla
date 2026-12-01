@@ -1,0 +1,154 @@
+{% extends "layout.html" %}
+{% from "partials/cards.html" import stars, guide_card with context %}
+{% block title %}Plan your trip to {{ country.name }}{% endblock %}
+
+{# One page for the 3 choosing steps (flight, stay, guide). `step` says which one to show. #}
+{% set headings = {
+  "flight": ("✈️", "Choose your flight", "Pick the flight from Beirut. Its dates become the dates of your whole trip."),
+  "stay":   ("🛏️", "Choose where to sleep", "Pick a hotel or apartment. We book one night for each night of your trip."),
+  "guide":  ("🧭", "Choose a local guide", "A guide is optional. We book one guide day for each day of your trip.")} %}
+{% set icon, heading, help = headings[step] %}
+{% set labels = [("flight", "Flight"), ("stay", "Stay"), ("guide", "Guide")] %}
+
+{% block content %}
+<section class="container section">
+  <ol class="stepper" aria-label="Trip steps">
+    {% for key, label in labels %}
+      {% set done = trip and key in trip["items"] %}
+      <li class="{{ 'current' if key == step }} {{ 'done' if done }}">
+        <a href="{{ url_for('traveler.plan', slug=country.slug, step=key) }}">
+          <span class="stepper-num">{{ '✓' if done and key != step else loop.index }}</span>
+          <span class="stepper-label">{{ label }}</span></a>
+      </li>
+    {% endfor %}
+    <li><a href="{{ url_for('traveler.basket_view') }}"><span class="stepper-num">4</span><span class="stepper-label">Review &amp; pay</span></a></li>
+  </ol>
+
+  <div class="row g-4 mt-1">
+    {# ------------------ the options ------------------ #}
+    <div class="col-lg-8">
+      <p class="poster-kicker">Step {{ position + 1 }} of 4 · {{ country.name }}</p>
+      <h1 class="section-title">{{ icon }} {{ heading }}</h1>
+      <p class="text-muted">{{ help }}</p>
+
+      {% if step == "flight" %}
+        {% if flights %}
+          <div class="d-grid gap-3">
+            {% for f in flights %}
+              {% set chosen = trip and "flight" in trip["items"] and trip["items"]["flight"][0].id == f.id %}
+              <article class="flight-pass {{ 'chosen' if chosen }}" id="item-{{ f.id }}">
+                <div class="fp-main">
+                  <div class="fp-airline">{{ f.airline }} · {{ f.flight_number }}</div>
+                  <div class="fp-route">
+                    <div><span class="fp-city">Beirut</span><span class="fp-date">{{ f.depart_date.strftime('%a %d %b %Y') }}</span></div>
+                    <div class="fp-line"><span>{{ f.stops }}</span></div>
+                    <div class="text-end"><span class="fp-city">{{ f.to_city }}</span><span class="fp-date">back {{ f.return_date.strftime('%a %d %b') }}</span></div>
+                  </div>
+                  <p class="small text-muted mb-0 mt-2">{{ (f.return_date - f.depart_date).days }} nights away</p>
+                </div>
+                <form class="fp-stub" method="post">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="item_id" value="{{ f.id }}">
+                  <strong class="price">{{ f.price_cents|money }}</strong>
+                  <span class="small">round trip / seat</span>
+                  <span class="seats {{ 'low' if f.seats_available <= 5 }}">{{ f.seats_available }} seats left</span>
+                  <label class="small" for="seats-{{ f.id }}">Travelers</label>
+                  <select id="seats-{{ f.id }}" name="quantity" class="form-select form-select-sm qty-select">
+                    {% for n in range(1, [9, f.seats_available]|min + 1) %}
+                      <option value="{{ n }}" {{ 'selected' if chosen and trip["items"]["flight"][1] == n }}>{{ n }}</option>
+                    {% endfor %}
+                  </select>
+                  <button class="btn btn-sm btn-red" type="submit" name="action" value="choose">
+                    {{ 'Chosen ✓ (update)' if chosen else 'Choose this flight' }}</button>
+                </form>
+              </article>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="text-muted">No upcoming flights right now.</p>
+        {% endif %}
+
+      {% elif step == "stay" %}
+        <div class="row g-3">
+          {% for s in stays %}
+            {% set chosen = trip and "stay" in trip["items"] and trip["items"]["stay"][0].id == s.id %}
+            <div class="col-md-6">
+              <article class="info-card stay-card h-100 d-flex flex-column {{ 'chosen' if chosen }}" id="item-{{ s.id }}">
+                <span class="stay-type">{{ '🏨 Hotel' if s.type == 'hotel' else '🏠 Apartment' }}</span>
+                <h3 class="h5 mt-2">{{ s.name }}</h3>
+                <p class="small text-muted mb-1">📍 {{ s.city }}</p>
+                <div class="mb-2">{{ stars(s.rating) }}</div>
+                <p class="small flex-grow-1">{{ s.description }}</p>
+                <p class="mb-2"><strong class="price">{{ s.price_per_night_cents|money }}</strong> <span class="small text-muted">/ night</span>
+                  {% if nights %}<span class="small text-muted"> · {{ nights }} nights = <strong>{{ (s.price_per_night_cents * [nights, 1]|max)|money }}</strong></span>{% endif %}</p>
+                <form method="post">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="item_id" value="{{ s.id }}">
+                  <button class="btn btn-sm btn-red" type="submit" name="action" value="choose">
+                    {{ 'Chosen ✓' if chosen else 'Choose this stay' }}</button>
+                </form>
+              </article>
+            </div>
+          {% endfor %}
+        </div>
+
+      {% else %}
+        {% if guides %}
+          <div class="row g-3">
+            {% for guide, rating, count in guides %}
+              {% set chosen = trip and "guide" in trip["items"] and trip["items"]["guide"][0].id == guide.id %}
+              <div class="col-md-6" id="item-{{ guide.id }}">
+                {% call guide_card(guide, rating, count) %}
+                  <form method="post" class="mt-3 pt-3 border-top">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="item_id" value="{{ guide.id }}">
+                    <button class="btn btn-sm btn-red" type="submit" name="action" value="choose">
+                      {{ 'Chosen ✓' if chosen else 'Choose this guide' }}</button>
+                  </form>
+                {% endcall %}
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="text-muted">No approved guides in {{ country.name }} yet.</p>
+        {% endif %}
+      {% endif %}
+
+      <form method="post" class="plan-nav">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if position > 0 %}
+          <a class="btn btn-outline-ink" href="{{ url_for('traveler.plan', slug=country.slug, step=steps[position - 1]) }}">← Back</a>
+        {% else %}
+          <a class="btn btn-outline-ink" href="{{ url_for('public.country', slug=country.slug) }}">← {{ country.name }}</a>
+        {% endif %}
+        {% if trip and step in trip["items"] %}
+          <a class="btn btn-red" href="{{ following }}">Next →</a>
+        {% else %}
+          <button class="btn btn-outline-ink" type="submit" name="action" value="skip">Skip this step →</button>
+        {% endif %}
+      </form>
+    </div>
+
+    {# ------------------ your trip so far ------------------ #}
+    <aside class="col-lg-4">
+      <div class="receipt sticky-top" style="top: 90px">
+        <div class="receipt-head">YOUR TRIP · {{ country.name|upper }}</div>
+        {% if trip %}
+          <ul class="receipt-lines">
+            {% for line in trip.estimate.lines %}
+              <li><span><strong>{{ line.label }}</strong><br><small>{{ line.detail }}</small></span><span>{{ line.total_cents|money }}</span></li>
+            {% endfor %}
+          </ul>
+          <div class="receipt-total"><span>Total so far</span><strong>{{ trip.estimate.total_cents|money }}</strong></div>
+          {% if trip.start and trip.end %}
+            <p class="small text-muted mb-0 mt-2">📅 {{ trip.start.strftime('%d %b') }} → {{ trip.end.strftime('%d %b %Y') }}</p>
+          {% endif %}
+          <a class="btn btn-red w-100 mt-3" href="{{ url_for('traveler.basket_view') }}">Review &amp; pay</a>
+        {% else %}
+          <p class="small text-muted mb-0">Nothing chosen yet. Pick something on the left and your total appears here.</p>
+        {% endif %}
+      </div>
+    </aside>
+  </div>
+</section>
+{% endblock %}
