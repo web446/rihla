@@ -49,7 +49,7 @@ reminds travelers to confirm with official sources.
 **Traveler**
 - Sign up, log in, log out.
 - Search destinations by month, days, budget, interest, and "no visa needed in advance".
-- Add a flight, a stay and a guide to a **trip basket**, then pay on a **simulated checkout**.
+- Press **Plan this trip**: pick a flight, then a stay, then a guide in **3 simple steps** (each can be skipped), review the total and pay on a **simulated checkout**.
 - **My Trips**: upcoming, past and cancelled trips; cancel an upcoming trip (flight seats are released).
 - **Rate a guide** (1-5 stars + comment), only after a finished trip with that guide.
 

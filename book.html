@@ -1,0 +1,15 @@
+{#
+  The booking button shown under a flight, stay or guide.
+  - travelers see a "Choose" link that opens the matching step of "Plan your trip" (/me/plan/<country>/<step>)
+  - visitors who are not logged in see a "Log in to book" link
+  - guides and admins see nothing (they can't book)
+#}
+{% macro add_to_trip(item_type, item, unit, anchor, default=1, max=9) %}
+  {% if g.user and g.user.role == 'traveler' %}
+    {# One simple link: the "Plan your trip" steps do the choosing (quantity comes from the trip dates). #}
+    <a class="btn btn-sm btn-red"
+       href="{{ url_for('traveler.plan', slug=item.country.slug, step=item_type) }}#item-{{ item.id }}">Choose this {{ item_type }}</a>
+  {% elif not g.user %}
+    <a class="btn btn-sm btn-outline-ink" href="{{ url_for('auth.login', next=request.path ~ '#' ~ anchor) }}">Log in to book</a>
+  {% endif %}
+{% endmacro %}
